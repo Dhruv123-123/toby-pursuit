@@ -32,6 +32,7 @@ body{background:var(--bg);color:var(--fg);font-family:var(--font-body);line-heig
 h1{font-family:var(--font-display);font-size:clamp(2rem,6vw,3rem);line-height:1.05;margin:0;text-wrap:balance;letter-spacing:-.01em}
 h1 span{color:var(--accent)}
 .lede{margin:.25rem 0 0;color:var(--muted);max-width:60ch}
+.demo-card{padding-bottom:1rem}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:1.25rem;display:grid;gap:1rem}
 .row{display:flex;gap:1rem;flex-wrap:wrap;align-items:center}
 .ref{display:flex;gap:.9rem;align-items:center;min-width:0}
@@ -125,8 +126,16 @@ button:disabled{opacity:.5;cursor:default}
 <div class="wrap">
   <header>
     <h1>Toby <span>Pursuit</span></h1>
-    <p class="lede">Upload a photo. If it's Toby, a very determined bulldog gives chase and does not stop until Toby is pinned.</p>
+    <p class="lede">The bulldog is already after Toby below. Upload a photo too: if it's Toby, a very determined bulldog gives chase and does not stop until Toby is pinned.</p>
   </header>
+
+  <section class="card demo-card" id="demoCard">
+    <div class="row" style="justify-content:space-between">
+      <div><div class="lbl src">Today's pursuit</div><div class="nm" style="font-family:var(--font-display);font-weight:600;font-size:1.15rem">Toby vs. the bulldog</div></div>
+      <button class="ghost" id="demoReplay">Replay</button>
+    </div>
+    <div class="stage" id="demoStage" aria-live="polite"></div>
+  </section>
 
   <section class="card" id="matcher">
     <div class="row" style="justify-content:space-between">
@@ -156,21 +165,22 @@ button:disabled{opacity:.5;cursor:default}
     </div>
   </section>
 
-  <section class="stage" id="stage" hidden aria-live="polite">
+  <section class="stage" id="stage" hidden aria-live="polite"></section>
+  <template id="stageTpl">
     <div class="cloud" style="left:10%"></div><div class="cloud" style="left:55%;top:60px;transform:scale(.7)"></div>
-    <div class="trees" id="trees"></div>
-    <div class="ground"><div class="stripes" id="stripes"></div><div class="dirt"></div></div>
-    <div class="caption" id="caption"></div>
+    <div class="trees" data-role="trees"></div>
+    <div class="ground"><div class="stripes" data-role="stripes"></div><div class="dirt"></div></div>
+    <div class="caption" data-role="caption"></div>
 
-    <div class="actor doodle" id="doodle">
+    <div class="actor doodle" data-role="doodle">
       <div class="shadow"></div>
       <div class="tail"></div>
       <div class="leg l1"></div><div class="leg l2"></div><div class="leg l3"></div><div class="leg l4"></div>
-      <div class="face"><img id="runnerImg" alt=""></div>
+      <div class="face"><img data-role="runnerImg" alt=""></div>
       <div class="sweat">💦</div>
     </div>
 
-    <div class="actor bull" id="bull">
+    <div class="actor bull" data-role="bull">
       <div class="shadow"></div>
       <svg viewBox="0 0 170 120" aria-hidden="true">
         <!-- back legs -->
@@ -209,13 +219,13 @@ button:disabled{opacity:.5;cursor:default}
       </svg>
     </div>
 
-    <div class="stars" id="stars" hidden><i>✦</i><i style="animation-delay:-.4s">✧</i><i style="animation-delay:-.8s">✦</i></div>
-    <div class="banner" id="banner"><span>PINNED!</span></div>
-    <div class="nope" id="nope" hidden>
+    <div class="stars" data-role="stars" hidden><i>✦</i><i style="animation-delay:-.4s">✧</i><i style="animation-delay:-.8s">✦</i></div>
+    <div class="banner" data-role="banner"><span>PINNED!</span></div>
+    <div class="nope" data-role="nope" hidden>
       <div class="zz">😴 z z z</div>
       <div>The bulldog is not interested. That's not Toby.</div>
     </div>
-  </section>
+  </template>
 </div>
 
 <script>
@@ -266,6 +276,67 @@ async function judge(upFile, upEl){
   return offlineJudge(refImg, upEl);
 }
 
+// ---------- the chase (one instance per stage) ----------
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function makeStage(stage){
+  stage.appendChild($('stageTpl').content.cloneNode(true));
+  const q=r=>stage.querySelector(`[data-role="${r}"]`);
+  const doodle=q('doodle'), bull=q('bull'), stripes=q('stripes'), trees=q('trees'), banner=q('banner'), stars=q('stars'), caption=q('caption'), nope=q('nope'), runnerImg=q('runnerImg');
+  for(let i=0;i<8;i++){ const t=document.createElement('div'); t.className='tree'; t.style.left=(i*260+40)+'px'; t.style.transform=`scale(${.7+((i*7)%5)/10})`; t.innerHTML='<i></i><b></b>'; trees.appendChild(t); }
+  let raf=0, t0=0, phase='idle';
+  function stop(){ cancelAnimationFrame(raf); raf=0; stage.classList.remove('running'); phase='idle'; }
+  function place(el,x,y,rot,scaleX){ el.style.transform=`translate(${x}px,${-y}px) rotate(${rot||0}deg) scaleX(${scaleX||1})`; }
+  function puff(x){ const d=document.createElement('div'); d.className='dust'; d.style.left=x+'px'; stage.appendChild(d); setTimeout(()=>d.remove(),600); }
+  function showNope(){ stop(); doodle.hidden=true; bull.hidden=true; banner.classList.remove('show'); stars.hidden=true; caption.textContent=''; nope.hidden=false; }
+  function start(src){
+    if(src) runnerImg.src=src;
+    stop(); nope.hidden=true; doodle.hidden=false; bull.hidden=false; banner.classList.remove('show'); stars.hidden=true;
+    doodle.classList.add('bob'); stage.classList.add('running'); caption.textContent='Oh no. He spotted Toby.';
+    t0=performance.now(); phase='chase'; let lastPuff=0;
+    const W=()=>stage.clientWidth, DW=()=>doodle.offsetWidth, BW=()=>bull.offsetWidth;
+    const chaseMs = reduced? 2500 : 5200;
+    function frame(now){
+      const t=now-t0, w=W();
+      const dx = w*0.62;                                  // Toby holds this x while the world scrolls past
+      const scroll = (t*0.42)%300;
+      stripes.style.transform=`translateX(${-scroll}px)`; trees.style.transform=`translateX(${-(t*0.18)%260}px)`;
+      if(phase==='chase'){
+        const p=Math.min(1,t/chaseMs), e=p*p*(3-2*p);
+        const bx = -BW() + e*(dx - BW()*0.55 + 10);
+        const wob = Math.sin(t/90)*2;
+        place(doodle, dx, 0, wob); place(bull, bx, 0, -wob*0.5);
+        if(t-lastPuff>160){ puff(bx+10); puff(dx+10); lastPuff=t; }
+        if(p>0.55) caption.textContent='He\'s gaining…';
+        if(p>=1){ phase='leap'; t0=now; }
+      } else if(phase==='leap'){
+        const p=Math.min(1,t/(reduced?250:420)), arc=Math.sin(p*Math.PI)*70;
+        const bx = dx - BW()*0.55 + 10 + p*(BW()*0.15);
+        place(doodle, dx, 0, p*20); place(bull, bx, arc, -10+p*10);
+        caption.textContent='LUNGE!';
+        if(p>=1){ phase='pin'; t0=now; stage.classList.remove('running'); doodle.classList.remove('bob'); for(let i=0;i<6;i++)puff(dx-30+i*18); }
+      } else if(phase==='pin'){
+        const p=Math.min(1,t/(reduced?200:380)), sq=1-0.15*Math.sin(p*Math.PI);
+        place(doodle, dx, 0, 90*p); doodle.style.transform+=` scale(${sq})`;
+        place(bull, dx - BW()*0.3 + 10, DW()*0.8*p, -4);
+        if(p>=1){ phase='done'; banner.classList.add('show'); stars.hidden=false; stars.style.left=(dx+DW()/2-12)+'px'; stars.style.bottom='150px'; caption.textContent='Pinned. The bulldog is very pleased with himself.'; }
+      } else if(phase==='done'){
+        const wig=Math.sin(t/160)*2; place(bull, dx - BW()*0.3 + 10, DW()*0.8 + Math.abs(wig), -4+wig*0.5);
+        place(doodle, dx, 0, 90+wig*0.6);
+        stripes.style.transform=''; trees.style.transform='';
+      }
+      raf=requestAnimationFrame(frame);
+    }
+    raf=requestAnimationFrame(frame);
+  }
+  return {start, stop, nope:showNope};
+}
+// the default pursuit: Toby's own photo, playing from page open
+const demo = makeStage($('demoStage'));
+demo.start(refImg.src);
+$('demoReplay').addEventListener('click',()=>demo.start());
+// the submission stage
+const upStage = makeStage(stage);
+
 // ---------- upload UI ----------
 let lastFile=null, lastUrl=null;
 drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
@@ -273,13 +344,13 @@ drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
 drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over'); const f=e.dataTransfer.files?.[0]; if(f) handle(f);});
 drop.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click();} });
 file.addEventListener('change',()=>{ if(file.files[0]) handle(file.files[0]); });
-reset.addEventListener('click',()=>{ preview.hidden=true; stage.hidden=true; stopChase(); file.value=''; drop.hidden=false; drop.focus(); });
-replay.addEventListener('click',()=>startChase());
+reset.addEventListener('click',()=>{ preview.hidden=true; stage.hidden=true; upStage.stop(); file.value=''; drop.hidden=false; drop.focus(); });
+replay.addEventListener('click',()=>upStage.start());
 
 async function handle(f){
   if(!f.type.startsWith('image/')){ return; }
   lastFile=f; if(lastUrl) URL.revokeObjectURL(lastUrl); lastUrl=URL.createObjectURL(f);
-  upImg.src=lastUrl; $('runnerImg').src=lastUrl;
+  upImg.src=lastUrl;
   preview.hidden=false; drop.hidden=true; stage.hidden=true; replay.hidden=true;
   pill.className='pill wait'; pill.textContent='Judging…'; reasonEl.textContent='';
   await new Promise(r=>{ if(upImg.complete&&upImg.naturalWidth) r(); else upImg.onload=r; });
@@ -291,62 +362,9 @@ async function handle(f){
   else { pill.className='pill bad'; pill.textContent=`Not Toby · ${pct}% sure`; }
   reasonEl.textContent=v.reason;
   stage.hidden=false;
-  if(v.match){ replay.hidden=false; startChase(); } else showNope();
+  if(v.match){ replay.hidden=false; upStage.start(lastUrl); } else upStage.nope();
 }
 
-// ---------- the chase ----------
-const doodle=$('doodle'), bull=$('bull'), stripes=$('stripes'), trees=$('trees'), banner=$('banner'), stars=$('stars'), caption=$('caption'), nope=$('nope');
-for(let i=0;i<8;i++){ const t=document.createElement('div'); t.className='tree'; t.style.left=(i*260+40)+'px'; t.style.transform=`scale(${.7+((i*7)%5)/10})`; t.innerHTML='<i></i><b></b>'; trees.appendChild(t); }
-let raf=0, t0=0, phase='idle';
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-function showNope(){ stopChase(); doodle.hidden=true; bull.hidden=true; banner.classList.remove('show'); stars.hidden=true; caption.textContent=''; nope.hidden=false; }
-function stopChase(){ cancelAnimationFrame(raf); raf=0; stage.classList.remove('running'); phase='idle'; }
-function place(el,x,y,rot,scaleX){ el.style.transform=`translate(${x}px,${-y}px) rotate(${rot||0}deg) scaleX(${scaleX||1})`; }
-function puff(x){ const d=document.createElement('div'); d.className='dust'; d.style.left=x+'px'; stage.appendChild(d); setTimeout(()=>d.remove(),600); }
-
-function startChase(){
-  stopChase(); nope.hidden=true; doodle.hidden=false; bull.hidden=false; banner.classList.remove('show'); stars.hidden=true;
-  doodle.classList.add('bob'); stage.classList.add('running'); caption.textContent='Oh no. He spotted Toby.';
-  t0=performance.now(); phase='chase'; let lastPuff=0;
-  const W=()=>stage.clientWidth, DW=()=>doodle.offsetWidth, BW=()=>bull.offsetWidth;
-  const chaseMs = reduced? 2500 : 5200;
-  function frame(now){
-    const t=now-t0, w=W();
-    const dx = w*0.62;                                  // doodle holds this x while the world scrolls past
-    const scroll = (t*0.42)%300;                         // ground scroll
-    stripes.style.transform=`translateX(${-scroll}px)`; trees.style.transform=`translateX(${-(t*0.18)%260}px)`;
-    if(phase==='chase'){
-      const p=Math.min(1,t/chaseMs), e=p*p*(3-2*p);      // bulldog closes the gap with ease-in-out
-      const bx = -BW() + e*(dx - BW()*0.55 + 10);
-      const wob = Math.sin(t/90)*2;
-      place(doodle, dx, 0, wob); place(bull, bx, 0, -wob*0.5);
-      if(t-lastPuff>160){ puff(bx+10); puff(dx+10); lastPuff=t; }
-      if(p>0.55) caption.textContent='He\'s gaining…';
-      if(p>=1){ phase='leap'; t0=now; }
-    } else if(phase==='leap'){
-      const p=Math.min(1,t/(reduced?250:420)), arc=Math.sin(p*Math.PI)*70;
-      const bx = dx - BW()*0.55 + 10 + p*(BW()*0.15);
-      place(doodle, dx, 0, p*20); place(bull, bx, arc, -10+p*10);
-      caption.textContent='LUNGE!';
-      if(p>=1){ phase='pin'; t0=now; stage.classList.remove('running'); doodle.classList.remove('bob'); for(let i=0;i<6;i++)puff(dx-30+i*18); }
-    } else if(phase==='pin'){
-      const p=Math.min(1,t/(reduced?200:380)), sq=1-0.15*Math.sin(p*Math.PI);
-      // doodle flips onto its back, bulldog sits on top
-      place(doodle, dx, 0, 90*p); doodle.style.transform+=` scale(${sq})`;
-      place(bull, dx - BW()*0.3 + 10, DW()*0.8*p, -4);
-      if(p>=1){ phase='done'; banner.classList.add('show'); stars.hidden=false; stars.style.left=(dx+DW()/2-12)+'px'; stars.style.bottom='150px'; caption.textContent='Pinned. The bulldog is very pleased with himself.'; }
-    } else if(phase==='done'){
-      // gentle idle wiggle, world stopped
-      const wig=Math.sin(t/160)*2; place(bull, dx - BW()*0.3 + 10, DW()*0.8 + Math.abs(wig), -4+wig*0.5);
-      place(doodle, dx, 0, 90+wig*0.6);
-      stripes.style.transform=''; trees.style.transform='';
-      raf=requestAnimationFrame(frame); return;
-    }
-    raf=requestAnimationFrame(frame);
-  }
-  raf=requestAnimationFrame(frame);
-}
 })();
 </script>
 
